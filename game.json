@@ -1,0 +1,8 @@
+{
+  "name": "Vector Pulse",
+  "tagline": "Cyber-synth 3D arena shooter starter",
+  "accentColor": "#22d3ee",
+  "playerSpeed": 11.5,
+  "fireRate": 7.5,
+  "enemyScale": 1.0
+}
