@@ -12,6 +12,7 @@ export class SoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean;
   private volume: number;
+  private disposed = false;
 
   constructor() {
     const prefs = this.readStoredPrefs();
@@ -74,7 +75,7 @@ export class SoundEngine {
   }
 
   unlock(): void {
-    if (this.muted || typeof window === 'undefined') return;
+    if (this.disposed || this.muted || typeof window === 'undefined') return;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ||
@@ -155,7 +156,7 @@ export class SoundEngine {
   }
 
   handleEvents(events: readonly SimEvent[]): void {
-    if (this.muted || events.length === 0) return;
+    if (this.disposed || this.muted || events.length === 0) return;
     for (const ev of events) {
       switch (ev.type) {
         case 'shot': {
@@ -209,6 +210,21 @@ export class SoundEngine {
           break;
         default:
           break;
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.noiseBuffer = null;
+    if (ctx && ctx.state !== 'closed') {
+      try {
+        void ctx.close().catch(() => {});
+      } catch {
+        // Ignore AudioContext close errors during teardown
       }
     }
   }

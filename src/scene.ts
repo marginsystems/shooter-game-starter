@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { ARENA, COMBAT, type GameConfig } from './config.ts';
+import { disposeThreeResources } from './lifecycle.ts';
+import { clampPixelRatio, resolveRenderTier, type RenderTier } from './mobile-tier.ts';
 import type { EnemyEntity, PickupEntity, ProjectileEntity, SimEvent, SimState } from './sim.ts';
 import { createArenaFloorTextures, createArmorTextures, createGlowSpriteTexture } from './textures.ts';
 import type { EnemyKind } from './waves.ts';
@@ -138,8 +140,10 @@ export class ArenaRenderer {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly canvas: HTMLCanvasElement;
+  readonly renderTier: RenderTier;
 
   private readonly config: GameConfig;
+  private disposed = false;
   private readonly accentColor: THREE.Color;
   private readonly glowTexture: THREE.CanvasTexture;
   private readonly raycaster = new THREE.Raycaster();
@@ -207,19 +211,22 @@ export class ArenaRenderer {
   private animTime = 0;
   private readonly rendererName: string;
 
-  constructor(container: HTMLElement, config: GameConfig) {
+  constructor(container: HTMLElement, config: GameConfig, renderTier: RenderTier = resolveRenderTier()) {
     this.config = config;
+    this.renderTier = renderTier;
     this.accentColor = new THREE.Color(config.accentColor);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: this.renderTier.antialias,
       powerPreference: 'high-performance',
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(
+      clampPixelRatio(typeof window !== 'undefined' ? window.devicePixelRatio : 1, this.renderTier)
+    );
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.renderTier.shadowMapType;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.22;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -368,7 +375,7 @@ export class ArenaRenderer {
     const keyDir = new THREE.DirectionalLight('#e2f1ff', 2.05);
     keyDir.position.set(16, 28, 14);
     keyDir.castShadow = true;
-    keyDir.shadow.mapSize.set(2048, 2048);
+    keyDir.shadow.mapSize.set(this.renderTier.shadowMapSize, this.renderTier.shadowMapSize);
     keyDir.shadow.camera.near = 6;
     keyDir.shadow.camera.far = 75;
     keyDir.shadow.camera.left = -24;
@@ -1318,14 +1325,19 @@ export class ArenaRenderer {
   }
 
   resize(width: number, height: number): void {
+    if (this.disposed) return;
     const safeW = Math.max(1, width);
     const safeH = Math.max(1, height);
     this.camera.aspect = safeW / safeH;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(
+      clampPixelRatio(typeof window !== 'undefined' ? window.devicePixelRatio : 1, this.renderTier)
+    );
     this.renderer.setSize(safeW, safeH, false);
   }
 
   render(state: SimState, dt: number): void {
+    if (this.disposed) return;
     const clampedDt = Math.min(Math.max(dt, 0.001), 0.05);
     this.animTime += clampedDt;
     this.processEvents(state.events);
@@ -1659,5 +1671,43 @@ export class ArenaRenderer {
     ringMat.opacity = dashReady ? 0.78 : 0.28 + 0.4 * (1 - p.dashCooldown / COMBAT.dashCooldown);
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    disposeThreeResources({
+      scene: this.scene,
+      extraGeometries: [
+        this.chaserCoreGeo,
+        this.chaserFinGeo,
+        this.straferCoreGeo,
+        this.straferGimbalGeo,
+        this.straferProngGeo,
+        this.splitterCoreGeo,
+        this.splitterShieldGeo,
+        this.threatRingGeo,
+        this.playerBoltGeo,
+        this.enemyOrbGeo,
+        this.enemyOrbRingGeo,
+        this.chargeSphereGeo,
+        this.healthBarAGeo,
+        this.healthBarBGeo,
+        this.overdriveCrystalGeo,
+        this.pickupRingAGeo,
+        this.pickupRingBGeo,
+      ],
+      extraTextures: [this.glowTexture],
+      renderer: this.renderer,
+    });
+
+    this.enemyVisuals.clear();
+    this.projectileVisuals.clear();
+    this.pickupVisuals.clear();
+    this.portalVisuals.length = 0;
+    this.shockwaves.length = 0;
+    this.burstLights.length = 0;
+    this.cornerBeacons.length = 0;
   }
 }

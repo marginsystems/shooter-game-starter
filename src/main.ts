@@ -2,6 +2,7 @@ import './style.css';
 import { SoundEngine } from './audio.ts';
 import { GAME_CONFIG } from './config.ts';
 import { HudController } from './hud.ts';
+import { createFrameLifecycle } from './lifecycle.ts';
 import { ArenaRenderer } from './scene.ts';
 import {
   createNeutralInput,
@@ -143,7 +144,7 @@ function bootstrap(): void {
     ' ',
   ]);
 
-  window.addEventListener('keydown', (e) => {
+  const onKeyDown = (e: KeyboardEvent): void => {
     if (BLOCKED_KEYS.has(e.code) || BLOCKED_KEYS.has(e.key)) {
       e.preventDefault();
     }
@@ -196,18 +197,18 @@ function bootstrap(): void {
         pointerAimActive = false;
       }
     }
-  });
+  };
 
-  window.addEventListener('keyup', (e) => {
+  const onKeyUp = (e: KeyboardEvent): void => {
     keys.delete(e.code);
-  });
+  };
 
-  window.addEventListener('blur', () => {
+  const onBlur = (): void => {
     keys.clear();
     mouseDown = false;
-  });
+  };
 
-  renderer.canvas.addEventListener('pointermove', (e) => {
+  const onPointerMove = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     lastPointerClientX = e.clientX;
     lastPointerClientY = e.clientY;
@@ -218,9 +219,9 @@ function bootstrap(): void {
       pointerWorldX = hit.x;
       pointerWorldZ = hit.z;
     }
-  });
+  };
 
-  renderer.canvas.addEventListener('pointerdown', (e) => {
+  const onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     sound.unlock();
     if (sim.mode === 'title') {
@@ -246,19 +247,28 @@ function bootstrap(): void {
       }
       mouseDown = true;
     }
-  });
+  };
 
-  window.addEventListener('pointerup', (e) => {
+  const onPointerUp = (e: PointerEvent): void => {
     if (e.button === 0) mouseDown = false;
-  });
+  };
 
-  renderer.canvas.addEventListener('contextmenu', (e) => {
+  const onContextMenu = (e: Event): void => {
     e.preventDefault();
-  });
+  };
 
-  window.addEventListener('resize', () => {
+  const onResize = (): void => {
     renderer.resize(root.clientWidth || window.innerWidth, root.clientHeight || window.innerHeight);
-  });
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  renderer.canvas.addEventListener('pointermove', onPointerMove);
+  renderer.canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  renderer.canvas.addEventListener('contextmenu', onContextMenu);
+  window.addEventListener('resize', onResize);
 
   // Expose read-only debug snapshot for automated verification
   Object.defineProperty(window, '__GAME_DEBUG__', {
@@ -294,12 +304,8 @@ function bootstrap(): void {
   });
 
   const input: SimInput = createNeutralInput();
-  let lastTime = performance.now();
 
-  const frame = (now: number): void => {
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
-    lastTime = now;
-
+  const frame = (dt: number): void => {
     // Keep pointer world coordinates fresh as camera smoothly follows player
     if (pointerAimActive && hasPointerClient && sim.mode === 'playing') {
       const hit = renderer.screenToArenaPlane(lastPointerClientX, lastPointerClientY);
@@ -352,14 +358,39 @@ function bootstrap(): void {
     sound.handleEvents(sim.events);
     renderer.render(sim, dt);
     hud.update(sim, dt);
-
-    requestAnimationFrame(frame);
   };
 
-  // Render first live 3D frame immediately before waiting for rAF
-  renderer.render(sim, 0.016);
-  hud.update(sim, 0.016);
-  requestAnimationFrame(frame);
+  const lifecycle = createFrameLifecycle({
+    canvas: renderer.canvas,
+    onFrame: frame,
+    onPause: () => {
+      keys.clear();
+      mouseDown = false;
+      hud.releaseTouchInputs();
+    },
+    onDispose: () => {
+      keys.clear();
+      mouseDown = false;
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('resize', onResize);
+      renderer.canvas.removeEventListener('pointermove', onPointerMove);
+      renderer.canvas.removeEventListener('pointerdown', onPointerDown);
+      renderer.canvas.removeEventListener('contextmenu', onContextMenu);
+      hud.dispose();
+      sound.dispose();
+      renderer.dispose();
+    },
+  });
+
+  // Render first live 3D frame immediately when visible before waiting for rAF
+  if (!document.hidden) {
+    renderer.render(sim, 0.016);
+    hud.update(sim, 0.016);
+  }
+  lifecycle.start();
 }
 
 bootstrap();

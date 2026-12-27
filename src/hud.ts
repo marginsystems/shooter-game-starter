@@ -62,6 +62,7 @@ export class HudController {
   private toastTimer = 0;
   private stickPointerId: number | null = null;
   private releaseTouchControls: () => void = () => {};
+  private disposeTouchWindowListener: () => void = () => {};
 
   constructor(container: HTMLElement, config: GameConfig, callbacks: HudCallbacks) {
     document.documentElement.style.setProperty('--accent', config.accentColor);
@@ -288,6 +289,9 @@ export class HudController {
     };
 
     window.addEventListener('touchstart', activateTouch, { passive: true, once: true });
+    this.disposeTouchWindowListener = () => {
+      window.removeEventListener('touchstart', activateTouch);
+    };
 
     const updateStick = (clientX: number, clientY: number): void => {
       const rect = this.touchPad.getBoundingClientRect();
@@ -456,5 +460,15 @@ export class HudController {
       this.goWave.textContent = String(state.wave);
       this.goKills.textContent = String(state.kills);
     }
+  }
+
+  releaseTouchInputs(): void {
+    this.releaseTouchControls();
+  }
+
+  dispose(): void {
+    this.releaseTouchControls();
+    this.disposeTouchWindowListener();
+    this.disposeTouchWindowListener = () => {};
   }
 }
