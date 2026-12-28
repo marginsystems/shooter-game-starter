@@ -95,6 +95,28 @@ export function resolveRenderTier(target?: boolean | PointerDeviceEnv): RenderTi
   return mobile ? MOBILE_RENDER_TIER : DESKTOP_RENDER_TIER;
 }
 
+export const BASE_CAMERA_FOV = 43;
+export const MAX_PORTRAIT_CAMERA_FOV = 66;
+
+export function resolveCameraFov(
+  baseFov: number,
+  aspect: number,
+  maxFov: number = MAX_PORTRAIT_CAMERA_FOV
+): number {
+  if (!Number.isFinite(baseFov) || baseFov <= 0 || baseFov >= 180) {
+    return baseFov;
+  }
+  if (!Number.isFinite(aspect) || aspect <= 0 || aspect >= 1) {
+    return baseFov;
+  }
+  const cap = Number.isFinite(maxFov)
+    ? Math.max(baseFov, maxFov)
+    : Math.max(baseFov, MAX_PORTRAIT_CAMERA_FOV);
+  const halfBaseRad = (baseFov * Math.PI) / 360;
+  const widenedDeg = (2 * Math.atan(Math.tan(halfBaseRad) / aspect) * 180) / Math.PI;
+  return Math.min(cap, Math.max(baseFov, widenedDeg));
+}
+
 export function clampPixelRatio(
   devicePixelRatio: number | undefined,
   tier: Pick<RenderTier, 'maxPixelRatio'>

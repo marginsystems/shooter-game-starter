@@ -61,8 +61,26 @@ export class HudController {
 
   private toastTimer = 0;
   private stickPointerId: number | null = null;
+  private touchControlsShowing = false;
   private releaseTouchControls: () => void = () => {};
   private disposeTouchWindowListener: () => void = () => {};
+
+  // Dirty-check caches to eliminate redundant per-frame DOM writes & locale formatting
+  private lastMode: SimState['mode'] | null = null;
+  private lastHp: number | null = null;
+  private lastDashPct: number | null = null;
+  private lastDashTag: string | null = null;
+  private lastHasOverdrive: boolean | null = null;
+  private lastOverdrivePct: number | null = null;
+  private lastWave: number | null = null;
+  private lastScore: number | null = null;
+  private lastScoreText = '';
+  private lastShowCombo: boolean | null = null;
+  private lastCombo: number | null = null;
+  private lastGoScore: number | null = null;
+  private lastGoBest: number | null = null;
+  private lastGoWave: number | null = null;
+  private lastGoKills: number | null = null;
 
   constructor(container: HTMLElement, config: GameConfig, callbacks: HudCallbacks) {
     document.documentElement.style.setProperty('--accent', config.accentColor);
@@ -285,7 +303,10 @@ export class HudController {
 
     const activateTouch = (): void => {
       this.touchState.active = true;
-      this.touchControls.classList.add('active');
+      if (!this.touchControlsShowing) {
+        this.touchControls.classList.add('active');
+        this.touchControlsShowing = true;
+      }
     };
 
     window.addEventListener('touchstart', activateTouch, { passive: true, once: true });
@@ -354,14 +375,18 @@ export class HudController {
     fireBtn.addEventListener('pointercancel', endFire);
     fireBtn.addEventListener('pointerleave', endFire);
 
+    let dashPressed = false;
     dashBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       activateTouch();
       this.touchState.dashTriggered = true;
+      dashPressed = true;
       dashBtn.classList.add('pressed');
     });
     const endDash = (): void => {
+      if (!dashPressed) return;
+      dashPressed = false;
       dashBtn.classList.remove('pressed');
     };
     dashBtn.addEventListener('pointerup', endDash);
@@ -410,55 +435,103 @@ export class HudController {
       }
     }
 
-    const showHud = state.mode === 'playing' || state.mode === 'paused';
-    this.hudTop.classList.toggle('hidden', !showHud);
-    this.touchControls.classList.toggle('playable', state.mode === 'playing');
+    if (state.mode !== this.lastMode) {
+      this.lastMode = state.mode;
+      const showHud = state.mode === 'playing' || state.mode === 'paused';
+      this.hudTop.classList.toggle('hidden', !showHud);
+      this.touchControls.classList.toggle('playable', state.mode === 'playing');
+      this.titleOverlay.classList.toggle('hidden', state.mode !== 'title');
+      this.pauseOverlay.classList.toggle('hidden', state.mode !== 'paused');
+      this.gameoverOverlay.classList.toggle('hidden', state.mode !== 'gameover');
+    }
     if (state.mode !== 'playing') {
       // Hidden buttons may never get their pointerup, so let go of them here
       this.releaseTouchControls();
-      this.touchControls.classList.remove('active');
-    } else if (this.touchState.active) {
+      if (this.touchControlsShowing) {
+        this.touchControls.classList.remove('active');
+        this.touchControlsShowing = false;
+      }
+    } else if (this.touchState.active && !this.touchControlsShowing) {
       this.touchControls.classList.add('active');
+      this.touchControlsShowing = true;
     }
 
-    this.titleOverlay.classList.toggle('hidden', state.mode !== 'title');
-    this.pauseOverlay.classList.toggle('hidden', state.mode !== 'paused');
-    this.gameoverOverlay.classList.toggle('hidden', state.mode !== 'gameover');
-
     const p = state.player;
-    const lowHp = p.hp <= 2;
-    for (let i = 0; i < this.hpSegs.length; i += 1) {
-      const seg = this.hpSegs[i];
-      seg.classList.toggle('filled', i < p.hp);
-      seg.classList.toggle('low', lowHp);
+    if (p.hp !== this.lastHp) {
+      this.lastHp = p.hp;
+      const lowHp = p.hp <= 2;
+      for (let i = 0; i < this.hpSegs.length; i += 1) {
+        const seg = this.hpSegs[i];
+        seg.classList.toggle('filled', i < p.hp);
+        seg.classList.toggle('low', lowHp);
+      }
     }
 
     const dashPct =
       p.dashCooldown <= 0 ? 100 : Math.round((1 - p.dashCooldown / COMBAT.dashCooldown) * 100);
-    this.dashFill.style.width = `${dashPct}%`;
-    this.dashTag.textContent = p.dashCooldown <= 0 ? 'RDY' : `${p.dashCooldown.toFixed(1)}s`;
-
-    const hasOverdrive = p.overdriveTimer > 0;
-    this.overdriveRow.classList.toggle('active', hasOverdrive);
-    if (hasOverdrive) {
-      const odPct = Math.round((p.overdriveTimer / COMBAT.overdriveDuration) * 100);
-      this.overdriveFill.style.width = `${odPct}%`;
+    if (dashPct !== this.lastDashPct) {
+      this.lastDashPct = dashPct;
+      this.dashFill.style.width = `${dashPct}%`;
+    }
+    const dashTagText = p.dashCooldown <= 0 ? 'RDY' : `${p.dashCooldown.toFixed(1)}s`;
+    if (dashTagText !== this.lastDashTag) {
+      this.lastDashTag = dashTagText;
+      this.dashTag.textContent = dashTagText;
     }
 
-    this.wavePill.textContent = `WAVE ${String(state.wave).padStart(2, '0')}`;
-    this.scoreValue.textContent = state.score.toLocaleString('en-US');
+    const hasOverdrive = p.overdriveTimer > 0;
+    if (hasOverdrive !== this.lastHasOverdrive) {
+      this.lastHasOverdrive = hasOverdrive;
+      this.overdriveRow.classList.toggle('active', hasOverdrive);
+    }
+    if (hasOverdrive) {
+      const odPct = Math.round((p.overdriveTimer / COMBAT.overdriveDuration) * 100);
+      if (odPct !== this.lastOverdrivePct) {
+        this.lastOverdrivePct = odPct;
+        this.overdriveFill.style.width = `${odPct}%`;
+      }
+    }
+
+    if (state.wave !== this.lastWave) {
+      this.lastWave = state.wave;
+      this.wavePill.textContent = `WAVE ${String(state.wave).padStart(2, '0')}`;
+    }
+    if (state.score !== this.lastScore) {
+      this.lastScore = state.score;
+      this.lastScoreText = state.score.toLocaleString('en-US');
+      this.scoreValue.textContent = this.lastScoreText;
+    }
 
     const showCombo = state.combo >= 2;
-    this.comboBadge.classList.toggle('active', showCombo);
-    if (showCombo) {
+    if (showCombo !== this.lastShowCombo) {
+      this.lastShowCombo = showCombo;
+      this.comboBadge.classList.toggle('active', showCombo);
+    }
+    if (showCombo && state.combo !== this.lastCombo) {
+      this.lastCombo = state.combo;
       this.comboBadge.textContent = `x${state.combo} COMBO`;
     }
 
     if (state.mode === 'gameover') {
-      this.goScore.textContent = state.score.toLocaleString('en-US');
-      this.goBest.textContent = state.highScore.toLocaleString('en-US');
-      this.goWave.textContent = String(state.wave);
-      this.goKills.textContent = String(state.kills);
+      if (state.score !== this.lastGoScore) {
+        this.lastGoScore = state.score;
+        this.goScore.textContent = this.lastScoreText;
+      }
+      if (state.highScore !== this.lastGoBest) {
+        this.lastGoBest = state.highScore;
+        this.goBest.textContent =
+          state.highScore === state.score
+            ? this.lastScoreText
+            : state.highScore.toLocaleString('en-US');
+      }
+      if (state.wave !== this.lastGoWave) {
+        this.lastGoWave = state.wave;
+        this.goWave.textContent = String(state.wave);
+      }
+      if (state.kills !== this.lastGoKills) {
+        this.lastGoKills = state.kills;
+        this.goKills.textContent = String(state.kills);
+      }
     }
   }
 

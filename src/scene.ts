@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 import { ARENA, COMBAT, type GameConfig } from './config.ts';
 import { disposeThreeResources } from './lifecycle.ts';
-import { clampPixelRatio, resolveRenderTier, type RenderTier } from './mobile-tier.ts';
+import {
+  BASE_CAMERA_FOV,
+  clampPixelRatio,
+  resolveCameraFov,
+  resolveRenderTier,
+  type RenderTier,
+} from './mobile-tier.ts';
+export { resolveCameraFov } from './mobile-tier.ts';
 import type { EnemyEntity, PickupEntity, ProjectileEntity, SimEvent, SimState } from './sim.ts';
 import { createArenaFloorTextures, createArmorTextures, createGlowSpriteTexture } from './textures.ts';
 import type { EnemyKind } from './waves.ts';
@@ -78,6 +85,11 @@ interface PortalVisual {
 
 const MAX_PARTICLES = 320;
 const MAX_SHOCKWAVES = 24;
+
+function freezeStaticObject(obj: THREE.Object3D): void {
+  obj.updateMatrix();
+  obj.matrixAutoUpdate = false;
+}
 
 function createChamferedPrismGeometry(
   halfW: number,
@@ -243,7 +255,12 @@ export class ArenaRenderer {
     this.scene.fog = new THREE.FogExp2('#070b18', 0.0135);
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(43, aspect, 0.5, 160);
+    this.camera = new THREE.PerspectiveCamera(
+      resolveCameraFov(BASE_CAMERA_FOV, aspect),
+      aspect,
+      0.5,
+      160
+    );
     this.camera.position.copy(this.camCurrentPos);
     this.camera.lookAt(this.camCurrentLook);
 
@@ -412,6 +429,7 @@ export class ArenaRenderer {
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.receiveShadow = true;
+    freezeStaticObject(floor);
     this.scene.add(floor);
 
     // Arena deck substructure plinth
@@ -423,6 +441,7 @@ export class ArenaRenderer {
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
     plinth.position.y = -1.14;
+    freezeStaticObject(plinth);
     this.scene.add(plinth);
 
     // Glowing arena tactical floor markings
@@ -436,6 +455,7 @@ export class ArenaRenderer {
     const innerRing = new THREE.Mesh(new THREE.RingGeometry(3.15, 3.32, 64), centerRingMat);
     innerRing.rotation.x = -Math.PI / 2;
     innerRing.position.y = 0.025;
+    freezeStaticObject(innerRing);
     this.scene.add(innerRing);
 
     const outerRing = new THREE.Mesh(
@@ -450,6 +470,7 @@ export class ArenaRenderer {
     );
     outerRing.rotation.x = -Math.PI / 2;
     outerRing.position.y = 0.022;
+    freezeStaticObject(outerRing);
     this.scene.add(outerRing);
 
     // Deep atmospheric outer void grid below deck
@@ -500,6 +521,7 @@ export class ArenaRenderer {
       wall.position.set(ws.x, 0, ws.z);
       wall.castShadow = true;
       wall.receiveShadow = true;
+      freezeStaticObject(wall);
       this.scene.add(wall);
 
       const railGeo = new THREE.BoxGeometry(
@@ -509,6 +531,7 @@ export class ArenaRenderer {
       );
       const rail = new THREE.Mesh(railGeo, neonRailMat);
       rail.position.set(ws.x, wh + 0.16, ws.z);
+      freezeStaticObject(rail);
       this.scene.add(rail);
     }
 
@@ -533,6 +556,7 @@ export class ArenaRenderer {
       tower.position.set(cx, 0, cz);
       tower.castShadow = true;
       tower.receiveShadow = true;
+      freezeStaticObject(tower);
       this.scene.add(tower);
 
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
@@ -563,12 +587,14 @@ export class ArenaRenderer {
       pillar.position.set(p.x, 0, p.z);
       pillar.castShadow = true;
       pillar.receiveShadow = true;
+      freezeStaticObject(pillar);
       this.scene.add(pillar);
 
       const capGeo = createChamferedPrismGeometry(p.halfW * 0.72, p.halfD * 0.72, 0.22, 0.2);
       const cap = new THREE.Mesh(capGeo, pillarCapMat);
       cap.position.set(p.x, p.height + 0.1, p.z);
       cap.castShadow = true;
+      freezeStaticObject(cap);
       this.scene.add(cap);
 
       const glowCap = new THREE.Mesh(
@@ -582,6 +608,7 @@ export class ArenaRenderer {
       );
       glowCap.rotation.x = -Math.PI / 2;
       glowCap.position.set(p.x, p.height + 0.45, p.z);
+      freezeStaticObject(glowCap);
       this.scene.add(glowCap);
 
       const baseTrim = new THREE.Mesh(
@@ -591,6 +618,7 @@ export class ArenaRenderer {
       baseTrim.rotation.x = -Math.PI / 2;
       baseTrim.rotation.z = Math.PI / 4;
       baseTrim.position.set(p.x, 0.03, p.z);
+      freezeStaticObject(baseTrim);
       this.scene.add(baseTrim);
     }
 
@@ -614,15 +642,18 @@ export class ArenaRenderer {
       const leftPost = new THREE.Mesh(postGeo, frameMat);
       leftPost.position.set(-1.18, 1.25, 0);
       leftPost.castShadow = true;
+      freezeStaticObject(leftPost);
       group.add(leftPost);
 
       const rightPost = new THREE.Mesh(postGeo, frameMat);
       rightPost.position.set(1.18, 1.25, 0);
       rightPost.castShadow = true;
+      freezeStaticObject(rightPost);
       group.add(rightPost);
 
       const lintel = new THREE.Mesh(lintelGeo, frameMat);
       lintel.position.set(0, 2.45, 0);
+      freezeStaticObject(lintel);
       group.add(lintel);
 
       const gateMat = new THREE.MeshBasicMaterial({
@@ -635,6 +666,7 @@ export class ArenaRenderer {
       });
       const gate = new THREE.Mesh(gateGeo, gateMat);
       gate.position.set(0, 1.15, 0.05);
+      freezeStaticObject(gate);
       group.add(gate);
 
       const beamMat = new THREE.MeshBasicMaterial({
@@ -650,6 +682,7 @@ export class ArenaRenderer {
       beamMesh.visible = false;
       group.add(beamMesh);
 
+      freezeStaticObject(group);
       this.scene.add(group);
       this.portalVisuals.push({ gateMat, beamMesh, beamMat });
     }
@@ -1328,7 +1361,9 @@ export class ArenaRenderer {
     if (this.disposed) return;
     const safeW = Math.max(1, width);
     const safeH = Math.max(1, height);
-    this.camera.aspect = safeW / safeH;
+    const aspect = safeW / safeH;
+    this.camera.aspect = aspect;
+    this.camera.fov = resolveCameraFov(BASE_CAMERA_FOV, aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(
       clampPixelRatio(typeof window !== 'undefined' ? window.devicePixelRatio : 1, this.renderTier)
